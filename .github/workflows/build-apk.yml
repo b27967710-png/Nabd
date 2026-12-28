@@ -26,14 +26,19 @@ jobs:
       - name: Ensure debug keystore exists
         run: |
           mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+          KS="$HOME/.android/debug.keystore"
+          if [ ! -f "$KS" ]; then
             keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
+              -keystore "$KS" \
               -storepass android \
               -alias androiddebugkey \
               -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          APP_DIR=$(dirname "$(find . -maxdepth 4 -name "build.gradle.kts" -path "*app*" | head -n 1)")
+          if [ -n "$APP_DIR" ]; then
+            cp "$KS" "$(dirname "$APP_DIR")/debug.keystore"
           fi
 
       - name: Assemble debug APK

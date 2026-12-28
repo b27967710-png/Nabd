@@ -1,0 +1,6 @@
+{
+  "name": "وصل",
+  "description": "تطبيق محادثات فورية عصري بهوية لونية بنفسجية مميزة مع ميزات الرسائل المختفية، الاستطلاعات، المجلدات الذكية، الخزنة السرية، والمحادثات المثبتة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

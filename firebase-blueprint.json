@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII (email) isolated to the owning user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Display name shown in profile and chats." },
+        "email": { "type": "string", "description": "Google account email (PII)." },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "about": { "type": "string", "description": "Short bio/status line." },
+        "waslCode": { "type": "string", "description": "Unique uppercase share code for discovering contacts." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "email", "about", "waslCode", "createdAt", "updatedAt"]
+    },
+    "UserCodeIndex": {
+      "title": "UserCodeIndex",
+      "description": "Public non-PII lookup record keyed by uppercase Wasl share code so friends can connect by exact code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Public display name." },
+        "about": { "type": "string", "description": "Public bio." },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "waslCode": { "type": "string", "description": "Uppercase share code matching document ID." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "about", "waslCode", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Conversation thread (direct, group, or saved self-notes) with folder metadata, disappearing timer, and pin/lock state.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Conversation title." },
+        "description": { "type": "string", "description": "Optional group description or subtitle." },
+        "chatType": { "type": "string", "enum": ["direct", "group", "saved"], "description": "Type of conversation." },
+        "creatorId": { "type": "string", "description": "Immutable UID of creator." },
+        "memberUids": { "type": "array", "description": "Bounded list of participant UIDs (1..50)." },
+        "memberNames": { "type": "object", "description": "Display names mapped by UID." },
+        "lastMessageText": { "type": "string", "description": "Preview text of last message." },
+        "lastMessageSenderId": { "type": "string", "description": "UID of last sender." },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last activity." },
+        "disappearingSeconds": { "type": "integer", "enum": [0, 60, 3600, 86400], "description": "Disappearing message TTL in seconds." },
+        "pinned": { "type": "boolean", "description": "Whether chat is pinned to top." },
+        "locked": { "type": "boolean", "description": "Whether chat is placed in secret PIN vault." },
+        "unreadCount": { "type": "integer", "description": "Unread count badge." },
+        "pinnedMessageId": { "type": "string", "description": "Optional pinned message ID inside chat." },
+        "pinnedMessageText": { "type": "string", "description": "Optional pinned message snippet." },
+        "accentColorHex": { "type": "string", "description": "Optional hex color accent for avatar badge." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "title", "chatType", "creatorId", "memberUids", "memberNames",
+        "lastMessageText", "lastMessageSenderId", "lastMessageAt",
+        "disappearingSeconds", "pinned", "locked", "unreadCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a chat supporting text, live polls, checklists, voice notes, and scheduled reminders.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "description": "Parent chat ID." },
+        "senderId": { "type": "string", "description": "Immutable sender UID." },
+        "senderName": { "type": "string", "description": "Sender display name." },
+        "memberUids": { "type": "array", "description": "Denormalized member UIDs from parent chat for O(1) list rule evaluation." },
+        "text": { "type": "string", "description": "Message body or fallback summary." },
+        "messageType": { "type": "string", "enum": ["text", "poll", "checklist", "voice", "reminder"], "description": "Message kind." },
+        "replyToId": { "type": "string", "description": "Optional quoted message ID." },
+        "replyToText": { "type": "string", "description": "Optional quoted snippet." },
+        "replyToSender": { "type": "string", "description": "Optional quoted sender name." },
+        "reactions": { "type": "object", "description": "Map of emoji to list of voter UIDs." },
+        "pollQuestion": { "type": "string", "description": "Optional poll question." },
+        "pollOptions": { "type": "array", "description": "Optional list of poll option labels." },
+        "pollVotes": { "type": "object", "description": "Optional map of UID to chosen option index." },
+        "checklistItems": { "type": "array", "description": "Optional list of checklist item maps {id, label, done}." },
+        "voiceDurationSec": { "type": "integer", "description": "Optional recorded voice duration in seconds." },
+        "voiceLocalPath": { "type": "string", "description": "Optional local cache file path for recorded voice note." },
+        "reminderLabel": { "type": "string", "description": "Optional reminder due time label." },
+        "expiresAtEpochMs": { "type": "integer", "description": "Optional epoch millis when disappearing message expires." },
+        "starred": { "type": "boolean", "description": "Whether message is starred." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "chatId", "senderId", "senderName", "memberUids", "text",
+        "messageType", "reactions", "starred", "createdAt", "updatedAt"
+      ]
+    },
+    "StatusUpdate": {
+      "title": "StatusUpdate",
+      "description": "Ephemeral 24-hour colored text status story shared only with explicit viewerUids.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Immutable owner UID." },
+        "ownerName": { "type": "string", "description": "Display name of status author." },
+        "ownerPhotoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "text": { "type": "string", "description": "Story message text." },
+        "bgPaletteIndex": { "type": "integer", "description": "Gradient theme index (0..5)." },
+        "moodEmoji": { "type": "string", "description": "Single mood emoji accent." },
+        "viewerUids": { "type": "array", "description": "Bounded list of allowed viewer UIDs including ownerId." },
+        "viewedByUids": { "type": "array", "description": "Bounded list of UIDs who viewed this status." },
+        "expiresAtEpochMs": { "type": "integer", "description": "Epoch millis when status expires (24h after creation)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "ownerId", "ownerName", "text", "bgPaletteIndex", "moodEmoji",
+        "viewerUids", "viewedByUids", "expiresAtEpochMs", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private profile document."
+    },
+    "/user_codes/{code}": {
+      "schema": { "$ref": "#/entities/UserCodeIndex" },
+      "description": "Public code-lookup index (get only, no list) containing non-PII profile preview."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Shared or saved chat thread scoped to memberUids."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Chat messages with denormalized memberUids for secure real-time listing."
+    },
+    "/statuses/{statusId}": {
+      "schema": { "$ref": "#/entities/StatusUpdate" },
+      "description": "Status stories visible strictly to viewerUids."
+    }
+  }
+}

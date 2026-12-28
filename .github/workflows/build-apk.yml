@@ -15,35 +15,46 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Check project type
+      - name: Build APK (Gradle or Static Web fallback)
         run: |
-          ls -la
-          find . -maxdepth 3 -name "gradlew" || true
-      - name: Build with Gradle if gradlew exists
-        id: gradle
-        continue-on-error: true
-        run: |
-          GRADLEW=$(find . -maxdepth 3 -name "gradlew" | head -n 1)
-          test -n "$GRADLEW"
-          DIR=$(dirname "$GRADLEW")
-          chmod +x "$GRADLEW"
-          (cd "$DIR" && ./gradlew assembleDebug --stacktrace)
-      - name: Fallback build via Web + Capacitor
-        if: steps.gradle.outcome == 'failure'
-        run: |
-          test -f package.json
-          npm ci || npm install
-          npm run build
-          WEB_DIR="dist"
-          [ -d "build" ] && WEB_DIR="build"
-          [ -d "out" ] && WEB_DIR="out"
+          GRADLEW=$(find . -maxdepth 4 -name "gradlew" | head -n 1 || true)
+          if [ -n "$GRADLEW" ]; then
+            DIR=$(dirname "$GRADLEW")
+            chmod +x "$GRADLEW"
+            (cd "$DIR" && ./gradlew assembleDebug --stacktrace)
+            exit 0
+          fi
+
+          WEB_SRC="."
+          if [ ! -f "$WEB_SRC/index.html" ]; then
+            HTML_FILE=$(find . -maxdepth 3 -name "index.html" | head -n 1 || true)
+            if [ -z "$HTML_FILE" ]; then
+              echo "ERROR: Neither gradlew nor index.html found in repository"
+              exit 1
+            fi
+            WEB_SRC=$(dirname "$HTML_FILE")
+          fi
+
+          mkdir -p /tmp/nabd_web
+          cp -r "$WEB_SRC"/. /tmp/nabd_web/
+          rm -rf /tmp/nabd_web/.git /tmp/nabd_web/.github || true
+
+          mkdir -p /tmp/nabd_cap
+          cd /tmp/nabd_cap
+          npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init Nabd com.nabd.app --web-dir="$WEB_DIR" || true
-          npx cap add android || true
+          npx cap init Nabd com.nabd.app --web-dir=/tmp/nabd_web
+          npx cap add android
           npx cap sync android
-          cd android && chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+          mkdir -p "$GITHUB_WORKSPACE/dist-apk"
+          cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/dist-apk/"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: nabd-apk
           path: '**/*.apk'
+

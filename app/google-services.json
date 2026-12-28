@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "844007133505-ii2giank7ar675hl826os878rc3u7vdp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.waslchat.kvrxmq",
+            "certificate_hash": "0e0b1c75323880203e9f8136504373fea405e66c"
+          }
+        },
+        {
           "client_id": "844007133505-5496ganomuj00v69ce9erssfrhqr4j8i.apps.googleusercontent.com",
           "client_type": 3
         }

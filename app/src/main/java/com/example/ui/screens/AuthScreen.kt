@@ -220,13 +220,9 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             isLoading = false
                             errorMessage = msg
                         },
-                        onAuthCancelled = { detail ->
+                        onAuthCancelled = {
                             isLoading = false
-                            errorMessage = if (!detail.isNullOrBlank()) {
-                                "تم إلغاء تسجيل الدخول: $detail"
-                            } else {
-                                "تم إلغاء نافذة تسجيل الدخول بحساب Google."
-                            }
+                            errorMessage = "تم إلغاء نافذة تسجيل الدخول بحساب Google."
                         }
                     )
                 },
@@ -309,3 +305,4 @@ private fun FeatureHighlightPill(
         }
     }
 }
+

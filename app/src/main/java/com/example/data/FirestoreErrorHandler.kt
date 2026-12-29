@@ -54,3 +54,28 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
     Log.e("FirestoreError", "Firestore Error: $jsonString")
     return jsonString
 }
+
+fun formatFirestoreError(error: Throwable, fallback: String = "تعذر الاتصال بقاعدة البيانات"): String {
+    val causes = generateSequence(error) { it.cause }
+    val fsError = causes.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+    if (fsError != null) {
+        val hintAr = when (fsError.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED -> "صلاحية الوصول مرفوضة — تحقق من تسجيل الدخول وقواعد Firestore"
+            FirebaseFirestoreException.Code.UNAVAILABLE -> "لا يوجد اتصال بـ Firebase — تحقق من الإنترنت أو إعداد قاعدة البيانات"
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> "انتهت مهلة الاتصال بالخادم"
+            FirebaseFirestoreException.Code.NOT_FOUND -> "قاعدة البيانات غير موجودة أو تم حذف المستند"
+            FirebaseFirestoreException.Code.UNAUTHENTICATED -> "انتهت جلسة تسجيل الدخول — أعد الدخول بحساب Google"
+            FirebaseFirestoreException.Code.FAILED_PRECONDITION -> "شرط غير مكتمل في إعداد Firestore"
+            else -> fallback
+        }
+        val detail = fsError.message?.takeIf { it.isNotBlank() }?.take(140)
+        return if (detail != null) {
+            "$hintAr (${fsError.code.name}: $detail)"
+        } else {
+            "$hintAr (${fsError.code.name})"
+        }
+    }
+    val detail = error.localizedMessage?.takeIf { it.isNotBlank() }?.take(160)
+    return if (detail != null) "$fallback ($detail)" else fallback
+}
+

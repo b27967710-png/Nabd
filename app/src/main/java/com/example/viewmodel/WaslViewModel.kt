@@ -1,8 +1,10 @@
 package com.example.viewmodel
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AvatarUploadHelper
 import com.example.data.ChatFolder
 import com.example.data.ChatMessage
 import com.example.data.ChatThread
@@ -15,6 +17,7 @@ import com.example.data.UserCodeIndex
 import com.example.data.UserProfile
 import com.example.data.WaslRepository
 import com.example.data.WaslSettings
+import com.example.data.formatFirestoreError
 import com.example.ui.theme.WaslPalette
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -38,6 +41,7 @@ import kotlinx.coroutines.launch
 class WaslViewModel(
     private val repository: WaslRepository,
     private val preferencesManager: PreferencesManager,
+    private val avatarUploadHelper: AvatarUploadHelper,
     val currentUserId: String,
     private val currentFirebaseUser: FirebaseUser?
 ) : ViewModel() {
@@ -57,6 +61,23 @@ class WaslViewModel(
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents = _toastEvents.asSharedFlow()
 
+    private val _retryTrigger = MutableStateFlow(0)
+
+    private val _profileBootstrapState = MutableStateFlow<UiState<Unit>>(UiState.Loading)
+    val profileBootstrapState: StateFlow<UiState<Unit>> = _profileBootstrapState.asStateFlow()
+
+    private val _isSavingProfile = MutableStateFlow(false)
+    val isSavingProfile: StateFlow<Boolean> = _isSavingProfile.asStateFlow()
+
+    val fallbackShareCode: String = repository.buildShareCode(currentUserId)
+
+    val firebaseDisplayName: String? =
+        currentFirebaseUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: currentFirebaseUser?.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+
+    val firebasePhotoUrl: String? =
+        currentFirebaseUser?.photoUrl?.toString()?.takeIf { it.isNotBlank() }
+
     val settings: StateFlow<WaslSettings> = preferencesManager.settingsFlow
         .stateIn(
             scope = viewModelScope,
@@ -64,19 +85,28 @@ class WaslViewModel(
             initialValue = WaslSettings()
         )
 
-    val userProfileState: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
-        .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
-        .catch { emit(unwrapStreamError(it, "تعذر تحميل الملف الشخصي")) }
+    val userProfileState: StateFlow<UiState<UserProfile?>> = _retryTrigger
+        .flatMapLatest {
+            repository.observeUserProfile(currentUserId)
+                .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
+                .catch { emit(unwrapStreamError(it, "تعذر تحميل الملف الشخصي")) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
-    val chatsState: StateFlow<UiState<List<ChatThread>>> = repository.observeChats(currentUserId)
-        .map<List<ChatThread>, UiState<List<ChatThread>>> { UiState.Success(it) }
-        .catch { emit(unwrapStreamError(it, "تعذر تحميل المحادثات")) }
+    val chatsState: StateFlow<UiState<List<ChatThread>>> = _retryTrigger
+        .flatMapLatest {
+            repository.observeChats(currentUserId)
+                .map<List<ChatThread>, UiState<List<ChatThread>>> { UiState.Success(it) }
+                .catch { emit(unwrapStreamError(it, "تعذر تحميل المحادثات")) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
-    val statusesState: StateFlow<UiState<List<StatusUpdate>>> = repository.observeStatuses(currentUserId)
-        .map<List<StatusUpdate>, UiState<List<StatusUpdate>>> { UiState.Success(it) }
-        .catch { emit(unwrapStreamError(it, "تعذر تحميل الحالات")) }
+    val statusesState: StateFlow<UiState<List<StatusUpdate>>> = _retryTrigger
+        .flatMapLatest {
+            repository.observeStatuses(currentUserId)
+                .map<List<StatusUpdate>, UiState<List<StatusUpdate>>> { UiState.Success(it) }
+                .catch { emit(unwrapStreamError(it, "تعذر تحميل الحالات")) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val activeMessagesState: StateFlow<UiState<List<ChatMessage>>> = _activeChatId
@@ -103,7 +133,7 @@ class WaslViewModel(
                         .map { messages ->
                             messages.filter {
                                 it.messageType == "poll" || it.messageType == "checklist" || it.messageType == "reminder"
-                            }.map { HubItemEntry(chat.id, chat.title, it) }
+                            }.map { HubItemEntry(chat.id, chat.resolvedTitle(currentUserId), it) }
                         }
                         .catch { err ->
                             val fsErr = generateSequence(err) { it.cause }
@@ -122,12 +152,29 @@ class WaslViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     init {
-        currentFirebaseUser?.let { user ->
-            viewModelScope.launch {
-                val result = repository.ensureUserProfileAndSavedChat(user)
-                result.onFailure {
-                    _toastEvents.tryEmit("حدث خطأ أثناء تهيئة الحساب")
-                }
+        retryAccountSetup(refreshStreams = false)
+    }
+
+    fun retryAccountSetup(refreshStreams: Boolean = true) {
+        if (refreshStreams) {
+            _retryTrigger.value += 1
+        }
+        val user = currentFirebaseUser
+        if (user == null) {
+            val msg = "جلسة تسجيل الدخول غير متاحة — يرجى تسجيل الخروج وإعادة الدخول"
+            _profileBootstrapState.value = UiState.Error(msg)
+            _toastEvents.tryEmit(msg)
+            return
+        }
+        _profileBootstrapState.value = UiState.Loading
+        viewModelScope.launch {
+            val result = repository.ensureUserProfileAndSavedChat(user)
+            result.onSuccess {
+                _profileBootstrapState.value = UiState.Success(Unit)
+            }.onFailure { err ->
+                val formatted = formatFirestoreError(err, "حدث خطأ أثناء تهيئة الحساب")
+                _profileBootstrapState.value = UiState.Error(formatted)
+                _toastEvents.tryEmit(formatted)
             }
         }
     }
@@ -137,21 +184,22 @@ class WaslViewModel(
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
-        val rootError = firestoreError ?: error
-        Log.w(TAG, "Stream error: ${rootError.message}", rootError)
-        return UiState.Error(rootError.localizedMessage ?: fallback)
+        Log.w(TAG, "Stream error: ${error.message}", error)
+        return UiState.Error(formatFirestoreError(error, fallback))
     }
 
     private fun myDisplayName(): String {
         val profileName = (userProfileState.value as? UiState.Success)?.data?.displayName
         return profileName?.takeIf { it.isNotBlank() }
-            ?: currentFirebaseUser?.displayName?.takeIf { it.isNotBlank() }
-            ?: "مستخدم وصل"
+            ?: firebaseDisplayName
+            ?: "مستخدم نبض"
     }
 
-    private fun myPhotoUrl(): String? =
-        (userProfileState.value as? UiState.Success)?.data?.photoUrl
-            ?: currentFirebaseUser?.photoUrl?.toString()
+    fun currentPhotoUrl(): String? =
+        (userProfileState.value as? UiState.Success)?.data?.photoUrl?.takeIf { it.isNotBlank() }
+            ?: firebasePhotoUrl
+
+    private fun myPhotoUrl(): String? = currentPhotoUrl()
 
     // --- UI Navigation & Filters ---
 
@@ -220,12 +268,55 @@ class WaslViewModel(
 
     // --- Profile & Contacts ---
 
-    fun updateProfile(displayName: String, about: String) {
-        val code = (userProfileState.value as? UiState.Success)?.data?.waslCode.orEmpty()
+    fun updateProfile(
+        displayName: String,
+        about: String,
+        selectedPhotoUri: Uri? = null,
+        onComplete: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
+        if (_isSavingProfile.value) return
+        val cleanName = displayName.trim()
+        if (cleanName.isBlank()) {
+            val msg = "يرجى إدخال الاسم الظاهر"
+            onComplete(false, msg)
+            return
+        }
+        val code = (userProfileState.value as? UiState.Success)?.data?.waslCode
+            ?.takeIf { it.isNotBlank() }
+            ?: fallbackShareCode
         viewModelScope.launch {
-            repository.updateUserProfile(displayName, about, code)
-                .onSuccess { _toastEvents.tryEmit("تم تحديث ملفك الشخصي") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "تعذر التحديث") }
+            _isSavingProfile.value = true
+            try {
+                var uploadedPhotoUrl: String? = null
+                if (selectedPhotoUri != null) {
+                    val uploadResult = avatarUploadHelper.uploadAvatar(currentUserId, selectedPhotoUri)
+                    uploadResult.onFailure { err ->
+                        val msg = err.localizedMessage ?: "تعذر رفع الصورة الشخصية إلى Firebase Storage"
+                        _toastEvents.tryEmit(msg)
+                        onComplete(false, msg)
+                        return@launch
+                    }
+                    uploadedPhotoUrl = uploadResult.getOrNull()
+                }
+                repository.updateUserProfile(cleanName, about, code, newPhotoUrl = uploadedPhotoUrl)
+                    .onSuccess {
+                        _profileBootstrapState.value = UiState.Success(Unit)
+                        val successMsg = if (uploadedPhotoUrl != null) {
+                            "تم تحديث الاسم والصورة الشخصية بنجاح"
+                        } else {
+                            "تم تحديث ملفك الشخصي بنجاح"
+                        }
+                        _toastEvents.tryEmit(successMsg)
+                        onComplete(true, null)
+                    }
+                    .onFailure { err ->
+                        val msg = err.localizedMessage ?: "تعذر حفظ الملف الشخصي"
+                        _toastEvents.tryEmit(msg)
+                        onComplete(false, msg)
+                    }
+            } finally {
+                _isSavingProfile.value = false
+            }
         }
     }
 
@@ -241,7 +332,7 @@ class WaslViewModel(
                 _toastEvents.tryEmit("لم يتم العثور على مستخدم بهذا الرمز")
                 return@launch
             }
-            repository.createOrOpenDirectChat(myDisplayName(), found)
+            repository.createOrOpenDirectChat(myDisplayName(), myPhotoUrl(), found)
                 .onSuccess { chatId ->
                     _activeChatId.value = chatId
                     onOpened(chatId)
@@ -259,7 +350,7 @@ class WaslViewModel(
                     extra.add(found)
                 }
             }
-            repository.createGroupChat(title, description, myDisplayName(), extra, disappearingSec)
+            repository.createGroupChat(title, description, myDisplayName(), myPhotoUrl(), extra, disappearingSec)
                 .onSuccess { chatId ->
                     _activeChatId.value = chatId
                     _toastEvents.tryEmit("تم إنشاء المجموعة بنجاح")

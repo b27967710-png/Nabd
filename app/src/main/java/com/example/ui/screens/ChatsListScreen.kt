@@ -29,7 +29,9 @@ import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -67,6 +69,8 @@ import com.example.ui.theme.LocalWaslColors
 @Composable
 fun ChatsListScreen(
     chatsState: UiState<List<ChatThread>>,
+    currentUserId: String,
+    currentUserPhotoUrl: String? = null,
     selectedFolder: ChatFolder,
     searchQuery: String,
     focusMode: Boolean,
@@ -79,7 +83,8 @@ fun ChatsListScreen(
     onLockVaultAgain: () -> Unit,
     onOpenChat: (ChatThread) -> Unit,
     onOpenNewChatDialog: () -> Unit,
-    onOpenNewGroupDialog: () -> Unit
+    onOpenNewGroupDialog: () -> Unit,
+    onRetry: () -> Unit = {}
 ) {
     var showSearch by remember { mutableStateOf(false) }
     val waslColors = LocalWaslColors.current
@@ -103,7 +108,7 @@ fun ChatsListScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "وصل",
+                                text = "نبض",
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -290,22 +295,32 @@ fun ChatsListScreen(
                     }
                 }
                 is UiState.Error -> {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(24.dp),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Text(
                             text = chatsState.message,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = onRetry,
+                            modifier = Modifier.testTag("retry_chats_button")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("إعادة المحاولة")
+                        }
                     }
                 }
                 is UiState.Success -> {
                     val query = searchQuery.trim().lowercase()
-                    val filtered = remember(chatsState.data, selectedFolder, query, vaultUnlocked) {
+                    val filtered = remember(chatsState.data, selectedFolder, query, vaultUnlocked, currentUserId) {
                         chatsState.data.filter { chat ->
                             val matchesFolder = when (selectedFolder) {
                                 ChatFolder.ALL -> !chat.locked
@@ -314,7 +329,9 @@ fun ChatsListScreen(
                                 ChatFolder.PINNED -> !chat.locked && chat.pinned
                                 ChatFolder.VAULT -> chat.locked && vaultUnlocked
                             }
+                            val displayTitle = chat.resolvedTitle(currentUserId)
                             val matchesQuery = query.isBlank() ||
+                                displayTitle.lowercase().contains(query) ||
                                 chat.title.lowercase().contains(query) ||
                                 chat.lastMessageText.lowercase().contains(query)
                             matchesFolder && matchesQuery
@@ -328,12 +345,12 @@ fun ChatsListScreen(
                                 ChatFolder.GROUPS -> "لا توجد مجموعات بعد"
                                 ChatFolder.UNREAD -> "لا توجد رسائل غير مقروءة"
                                 ChatFolder.PINNED -> "لا توجد محادثات مثبتة"
-                                else -> "ابدأ أول محادثة على وصل"
+                                else -> "ابدأ أول محادثة على نبض"
                             },
                             subtitle = if (selectedFolder == ChatFolder.VAULT && !hasVaultPin) {
                                 "عيّن رمز PIN من الإعدادات لحماية محادثاتك الخاصة."
                             } else {
-                                "أضف صديقاً عبر رمز وصل الخاص به أو أنشئ مجموعة جديدة."
+                                "أضف صديقاً عبر رمز نبض الخاص به أو أنشئ مجموعة جديدة."
                             },
                             primaryLabel = if (selectedFolder == ChatFolder.GROUPS) "إنشاء مجموعة" else "محادثة جديدة",
                             onPrimaryClick = if (selectedFolder == ChatFolder.GROUPS) onOpenNewGroupDialog else onOpenNewChatDialog,
@@ -353,6 +370,8 @@ fun ChatsListScreen(
                             items(filtered, key = { it.id }) { chat ->
                                 ChatListCard(
                                     chat = chat,
+                                    currentUserId = currentUserId,
+                                    currentUserPhotoUrl = currentUserPhotoUrl,
                                     focusMode = focusMode,
                                     unreadBadgeColor = waslColors.unreadBadge,
                                     onClick = { onOpenChat(chat) }
@@ -387,10 +406,14 @@ fun ChatsListScreen(
 @Composable
 private fun ChatListCard(
     chat: ChatThread,
+    currentUserId: String,
+    currentUserPhotoUrl: String?,
     focusMode: Boolean,
     unreadBadgeColor: Color,
     onClick: () -> Unit
 ) {
+    val displayTitle = chat.resolvedTitle(currentUserId)
+    val displayPhotoUrl = chat.resolvedPhotoUrl(currentUserId, currentUserPhotoUrl)
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -408,8 +431,9 @@ private fun ChatListCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             WaslAvatar(
-                title = chat.title,
+                title = displayTitle,
                 chatType = chat.chatType,
+                photoUrl = displayPhotoUrl,
                 size = 54.dp,
                 showOnlineDot = chat.chatType == "saved" || chat.chatType == "direct",
                 accentHex = chat.accentColorHex
@@ -418,7 +442,7 @@ private fun ChatListCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = chat.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

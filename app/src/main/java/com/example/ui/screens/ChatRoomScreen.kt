@@ -114,6 +114,7 @@ import kotlinx.coroutines.delay
 fun ChatRoomScreen(
     chat: ChatThread,
     currentUserId: String,
+    currentUserPhotoUrl: String? = null,
     darkTheme: Boolean,
     messagesState: UiState<List<ChatMessage>>,
     onBack: () -> Unit,
@@ -212,16 +213,19 @@ fun ChatRoomScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "رجوع")
                 }
+                val headerTitle = chat.resolvedTitle(currentUserId)
+                val headerPhoto = chat.resolvedPhotoUrl(currentUserId, currentUserPhotoUrl)
                 WaslAvatar(
-                    title = chat.title,
+                    title = headerTitle,
                     chatType = chat.chatType,
+                    photoUrl = headerPhoto,
                     size = 40.dp,
                     accentHex = chat.accentColorHex
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = chat.title,
+                        text = headerTitle,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -276,7 +280,7 @@ fun ChatRoomScreen(
                         )
                         if (chat.chatType == "group" && chat.creatorId == currentUserId) {
                             DropdownMenuItem(
-                                text = { Text("إضافة عضو برمز وصل") },
+                                text = { Text("إضافة عضو برمز نبض") },
                                 leadingIcon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null) },
                                 onClick = { showMenu = false; showAddMemberDialog = true }
                             )
@@ -365,8 +369,10 @@ fun ChatRoomScreen(
                     ) {
                         items(messages, key = { it.id }) { msg ->
                             val isMine = msg.senderId == currentUserId
+                            val resolvedSender = chat.memberNames[msg.senderId]?.takeIf { it.isNotBlank() } ?: msg.senderName
                             MessageBubble(
                                 message = msg,
+                                resolvedSenderName = resolvedSender,
                                 isMine = isMine,
                                 currentUserId = currentUserId,
                                 isPlayingVoice = playingMessageId == msg.id,
@@ -408,8 +414,11 @@ fun ChatRoomScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        val replySender = replyTarget?.let { target ->
+                            chat.memberNames[target.senderId]?.takeIf { it.isNotBlank() } ?: target.senderName
+                        }.orEmpty()
                         Text(
-                            text = "رد على ${replyTarget?.senderName.orEmpty()}",
+                            text = "رد على $replySender",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -621,7 +630,7 @@ fun ChatRoomScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    "ميزات وصل التفاعلية",
+                    "ميزات نبض التفاعلية",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -702,6 +711,7 @@ private fun ActionRow(
 @Composable
 private fun MessageBubble(
     message: ChatMessage,
+    resolvedSenderName: String,
     isMine: Boolean,
     currentUserId: String,
     isPlayingVoice: Boolean,
@@ -738,7 +748,7 @@ private fun MessageBubble(
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                 if (!isMine) {
                     Text(
-                        text = message.senderName,
+                        text = resolvedSenderName,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                         fontWeight = FontWeight.Bold

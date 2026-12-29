@@ -40,7 +40,7 @@ data class UserProfile(
     val displayName: String = "",
     val email: String = "",
     val photoUrl: String? = null,
-    val about: String = "متاح الآن على وصل",
+    val about: String = "متاح الآن على نبض",
     val waslCode: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -68,6 +68,7 @@ data class ChatThread(
     val creatorId: String = "",
     val memberUids: List<String> = emptyList(),
     val memberNames: Map<String, String> = emptyMap(),
+    val memberPhotos: Map<String, String> = emptyMap(),
     val lastMessageText: String = "",
     val lastMessageSenderId: String = "",
     @ServerTimestamp val lastMessageAt: Timestamp? = null,
@@ -80,7 +81,27 @@ data class ChatThread(
     val accentColorHex: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun resolvedTitle(currentUserId: String): String {
+        if (chatType == "direct") {
+            val otherUid = memberUids.firstOrNull { it != currentUserId }
+            val otherName = otherUid?.let { memberNames[it] }?.takeIf { it.isNotBlank() }
+            if (otherName != null) return otherName
+        }
+        return title
+    }
+
+    fun resolvedPhotoUrl(currentUserId: String, myPhotoUrl: String?): String? {
+        return when (chatType) {
+            "saved" -> myPhotoUrl?.takeIf { it.isNotBlank() }
+            "direct" -> {
+                val otherUid = memberUids.firstOrNull { it != currentUserId }
+                otherUid?.let { memberPhotos[it] }?.takeIf { it.isNotBlank() }
+            }
+            else -> null
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

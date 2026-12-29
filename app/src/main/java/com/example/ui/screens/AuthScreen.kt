@@ -123,14 +123,14 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = "شعار وصل",
+                    contentDescription = "شعار نبض",
                     tint = Color.White,
                     modifier = Modifier.size(34.dp)
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "وصل",
+                text = "نبض",
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -151,7 +151,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
             ) {
                 AsyncImage(
                     model = R.drawable.img_auth_hero,
-                    contentDescription = "تطبيق المحادثات الفورية وصل",
+                    contentDescription = "تطبيق المحادثات الفورية نبض",
                     placeholder = previewPainter,
                     error = previewPainter,
                     contentScale = ContentScale.Crop,
@@ -220,8 +220,13 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             isLoading = false
                             errorMessage = msg
                         },
-                        onAuthCancelled = {
+                        onAuthCancelled = { detail ->
                             isLoading = false
+                            errorMessage = if (!detail.isNullOrBlank()) {
+                                "تم إلغاء تسجيل الدخول: $detail"
+                            } else {
+                                "تم إلغاء نافذة تسجيل الدخول بحساب Google."
+                            }
                         }
                     )
                 },

@@ -44,7 +44,7 @@ service cloud.firestore {
              data.about is string && data.about.size() <= 160 &&
              data.waslCode is string && data.waslCode.size() >= 6 && data.waslCode.size() <= 20 &&
              data.waslCode.matches('^[A-Z0-9\\-]+$') &&
-             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -55,7 +55,7 @@ service cloud.firestore {
              data.about is string && data.about.size() <= 160 &&
              data.waslCode is string && data.waslCode.size() >= 6 && data.waslCode.size() <= 20 &&
              data.waslCode.matches('^[A-Z0-9\\-]+$') &&
-             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -67,6 +67,7 @@ service cloud.firestore {
              data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
              data.memberUids[0] is string &&
              data.memberNames is map && data.memberNames.size() <= 50 &&
+             (!('memberPhotos' in data) || (data.memberPhotos is map && data.memberPhotos.size() <= 50)) &&
              data.lastMessageText is string && data.lastMessageText.size() <= 500 &&
              data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128 &&
              isValidTimestamp(data.lastMessageAt) &&
@@ -109,7 +110,7 @@ service cloud.firestore {
     function isValidStatus(data) {
       return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
              data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
-             (!('ownerPhotoUrl' in data) || (data.ownerPhotoUrl is string && data.ownerPhotoUrl.size() <= 500)) &&
+             (!('ownerPhotoUrl' in data) || (data.ownerPhotoUrl is string && data.ownerPhotoUrl.size() <= 1000)) &&
              data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
              data.bgPaletteIndex is int && data.bgPaletteIndex >= 0 && data.bgPaletteIndex <= 5 &&
              data.moodEmoji is string && data.moodEmoji.size() <= 16 &&
@@ -184,7 +185,7 @@ service cloud.firestore {
                          'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'title', 'description', 'chatType', 'creatorId', 'memberUids', 'memberNames',
+                         'title', 'description', 'chatType', 'creatorId', 'memberUids', 'memberNames', 'memberPhotos',
                          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
                          'disappearingSeconds', 'pinned', 'locked', 'unreadCount',
                          'pinnedMessageId', 'pinnedMessageText', 'accentColorHex',
@@ -213,7 +214,35 @@ service cloud.firestore {
                          (
                            existing().creatorId == request.auth.uid &&
                            request.auth.uid in incoming().memberUids &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberNames', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberNames', 'memberPhotos', 'updatedAt'])
+                         ) ||
+                         // Action: Member syncs only their own display name and/or avatar URL
+                         (
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberNames', 'memberPhotos', 'updatedAt']) &&
+                           (
+                             !incoming().diff(existing()).affectedKeys().hasAny(['memberNames']) ||
+                             (
+                               incoming().memberNames.diff(existing().memberNames).affectedKeys().hasOnly([request.auth.uid]) &&
+                               incoming().memberNames[request.auth.uid] is string &&
+                               incoming().memberNames[request.auth.uid].size() >= 1 &&
+                               incoming().memberNames[request.auth.uid].size() <= 80
+                             )
+                           ) &&
+                           (
+                             !incoming().diff(existing()).affectedKeys().hasAny(['memberPhotos']) ||
+                             (
+                               'memberPhotos' in incoming() &&
+                               (
+                                 (!('memberPhotos' in existing()) && incoming().memberPhotos.keys().hasOnly([request.auth.uid])) ||
+                                 ('memberPhotos' in existing() && incoming().memberPhotos.diff(existing().memberPhotos).affectedKeys().hasOnly([request.auth.uid]))
+                               ) &&
+                               (
+                                 !(request.auth.uid in incoming().memberPhotos) ||
+                                 (incoming().memberPhotos[request.auth.uid] is string && incoming().memberPhotos[request.auth.uid].size() <= 1000)
+                               )
+                             )
+                           )
                          )
                        );
 
@@ -301,12 +330,12 @@ service cloud.firestore {
                        (
                          // Action: Viewer marks status as viewed
                          incoming().diff(existing()).affectedKeys().hasOnly(['viewedByUids', 'updatedAt']) ||
-                         // Action: Owner updates status text/audience
+                         // Action: Owner updates status text/audience or synced profile info
                          (
                            existing().ownerId == request.auth.uid &&
                            request.auth.uid in incoming().viewerUids &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'text', 'moodEmoji', 'bgPaletteIndex', 'viewerUids', 'updatedAt'
+                             'text', 'moodEmoji', 'bgPaletteIndex', 'viewerUids', 'ownerName', 'ownerPhotoUrl', 'updatedAt'
                            ])
                          )
                        );

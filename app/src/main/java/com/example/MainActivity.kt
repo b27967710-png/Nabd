@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AvatarUploadHelper
 import com.example.data.PreferencesManager
 import com.example.data.WaslRepository
 import com.example.data.WaslSettings
@@ -85,9 +86,11 @@ private fun WaslRootApp() {
                                 val db = FirebaseFirestore.getInstance(databaseId)
                                 val repo = WaslRepository(db)
                                 val prefs = PreferencesManager(app.applicationContext)
+                                val avatarHelper = AvatarUploadHelper(app.applicationContext)
                                 WaslViewModel(
                                     repository = repo,
                                     preferencesManager = prefs,
+                                    avatarUploadHelper = avatarHelper,
                                     currentUserId = uid,
                                     currentFirebaseUser = user
                                 )

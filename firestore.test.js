@@ -205,6 +205,31 @@ test("Chats & Messages: member CRUD, poll voting, reactions, parent verification
     })
   );
 
+  // Bob can update ONLY his own key in memberNames & memberPhotos
+  await assertSucceeds(
+    bobDb.collection("chats").doc("chat_1").update({
+      memberNames: { [ALICE_UID]: "أحمد", [BOB_UID]: "خالد المحدث" },
+      memberPhotos: { [BOB_UID]: "https://firebasestorage.googleapis.com/v0/b/demo/o/bob.jpg" },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Bob CANNOT modify Alice's display name in memberNames
+  await assertFails(
+    bobDb.collection("chats").doc("chat_1").update({
+      memberNames: { [ALICE_UID]: "اسم مزور", [BOB_UID]: "خالد المحدث" },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Bob CANNOT inject Alice's photo URL into memberPhotos
+  await assertFails(
+    bobDb.collection("chats").doc("chat_1").update({
+      memberPhotos: { [ALICE_UID]: "https://evil.example/fake.jpg", [BOB_UID]: "https://firebasestorage.googleapis.com/v0/b/demo/o/bob.jpg" },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
   // Future timestamp rejected
   await assertFails(
     aliceDb.collection("chats").doc("chat_1").update({
@@ -214,7 +239,7 @@ test("Chats & Messages: member CRUD, poll voting, reactions, parent verification
   );
 });
 
-test("Statuses: visible only to viewerUids; viewers can mark viewed", async () => {
+test("Statuses: visible only to viewerUids; viewers can mark viewed; owner can sync profile", async () => {
   const now = new Date(Date.now() - 2000);
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -241,6 +266,21 @@ test("Statuses: visible only to viewerUids; viewers can mark viewed", async () =
   await assertSucceeds(
     bobDb.collection("statuses").doc("st_1").update({
       viewedByUids: [ALICE_UID, BOB_UID],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Owner can sync updated name & avatar URL
+  await assertSucceeds(
+    aliceDb.collection("statuses").doc("st_1").update({
+      ownerName: "أحمد سالم",
+      ownerPhotoUrl: "https://firebasestorage.googleapis.com/v0/b/demo/o/alice.jpg?alt=media",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Viewer cannot spoof ownerName or ownerPhotoUrl
+  await assertFails(
+    bobDb.collection("statuses").doc("st_1").update({
+      ownerName: "مخترق",
       updatedAt: new Date(Date.now() - 500),
     })
   );

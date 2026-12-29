@@ -61,7 +61,7 @@ fun HubTasksScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "ميزة حصرية في وصل تجمع كل الاستطلاعات والمهام والتذكيرات من محادثاتك",
+                    text = "ميزة حصرية في نبض تجمع كل الاستطلاعات والمهام والتذكيرات من محادثاتك",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

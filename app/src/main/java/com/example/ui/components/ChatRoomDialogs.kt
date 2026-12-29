@@ -46,11 +46,11 @@ fun NewChatByCodeDialog(
     var code by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("محادثة جديدة برمز وصل") },
+        title = { Text("محادثة جديدة برمز نبض") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "اطلب من صديقك معرّف وصل من صفحة الإعدادات وأدخله هنا لبدء محادثة فورية.",
+                    "اطلب من صديقك معرّف نبض من صفحة الإعدادات وأدخله هنا لبدء محادثة فورية.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -24,6 +25,8 @@ class WaslRepository(
     private fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("يجب تسجيل الدخول أولاً")
+
+    fun buildShareCode(uid: String): String = generateWaslCode(uid)
 
     private fun generateWaslCode(uid: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
@@ -107,52 +110,94 @@ class WaslRepository(
 
     suspend fun ensureUserProfileAndSavedChat(user: FirebaseUser): Result<Unit> {
         val uid = user.uid
-        return try {
+        val displayName = (user.displayName?.takeIf { it.isNotBlank() }
+            ?: user.email?.substringBefore("@")
+            ?: "مستخدم نبض").take(80)
+        val email = (user.email ?: "").take(160)
+        val googlePhotoUrl = user.photoUrl?.toString()?.take(1000)?.takeIf { it.isNotBlank() }
+        val waslCode = generateWaslCode(uid)
+
+        var firstError: Exception? = null
+        var profileAbout = "متاح الآن على نبض ✨"
+        var profileDisplayName = displayName
+        var profilePhotoUrl: String? = googlePhotoUrl
+
+        // Step 1: Ensure private profile document users/{uid}
+        try {
             val userRef = db.collection("users").document(uid)
             val existingUser = userRef.get().await()
-            val displayName = (user.displayName?.takeIf { it.isNotBlank() }
-                ?: user.email?.substringBefore("@")
-                ?: "مستخدم وصل").take(80)
-            val email = (user.email ?: "").take(160)
-            val photoUrl = user.photoUrl?.toString()?.take(500)?.takeIf { it.isNotBlank() }
-            val waslCode = generateWaslCode(uid)
-
             if (!existingUser.exists()) {
                 val profilePayload = compactMap(
                     mapOf(
                         "userId" to uid,
                         "displayName" to displayName,
                         "email" to email,
-                        "photoUrl" to photoUrl,
-                        "about" to "متاح الآن على وصل ✨",
+                        "photoUrl" to googlePhotoUrl,
+                        "about" to profileAbout,
                         "waslCode" to waslCode,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
                 userRef.set(profilePayload).await()
+            } else {
+                profileAbout = (existingUser.getString("about")?.takeIf { it.isNotBlank() } ?: profileAbout).take(160)
+                profileDisplayName = (existingUser.getString("displayName")?.takeIf { it.isNotBlank() } ?: displayName).take(80)
+                profilePhotoUrl = existingUser.getString("photoUrl")?.take(1000)?.takeIf { it.isNotBlank() } ?: googlePhotoUrl
+                val existingCode = existingUser.getString("waslCode").orEmpty()
+                if (existingCode.isBlank()) {
+                    userRef.update(
+                        mapOf(
+                            "waslCode" to waslCode,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "users/$uid")
+            if (firstError == null) firstError = IllegalStateException(
+                formatFirestoreError(e, "تعذر تهيئة الملف الشخصي"),
+                e
+            )
+        }
 
+        // Step 2: Ensure public code lookup document user_codes/{waslCode}
+        try {
             val codeRef = db.collection("user_codes").document(waslCode)
-            val existingCode = codeRef.get().await()
-            if (!existingCode.exists()) {
+            val existingCodeDoc = codeRef.get().await()
+            if (!existingCodeDoc.exists()) {
                 val codePayload = compactMap(
                     mapOf(
                         "userId" to uid,
-                        "displayName" to displayName,
-                        "about" to (existingUser.getString("about") ?: "متاح الآن على وصل ✨").take(160),
-                        "photoUrl" to photoUrl,
+                        "displayName" to profileDisplayName,
+                        "about" to profileAbout,
+                        "photoUrl" to profilePhotoUrl,
                         "waslCode" to waslCode,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
                 codeRef.set(codePayload).await()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "user_codes/$waslCode")
+            if (firstError == null) firstError = IllegalStateException(
+                formatFirestoreError(e, "تعذر تسجيل معرّف WSL في السحابة"),
+                e
+            )
+        }
 
+        // Step 3: Ensure personal saved notes chat
+        try {
             val savedChatId = sanitizeId("saved_$uid")
             val savedChatRef = db.collection("chats").document(savedChatId)
             val existingSaved = savedChatRef.get().await()
             if (!existingSaved.exists()) {
+                val savedPhotos = profilePhotoUrl?.let { mapOf(uid to it) }
                 val savedPayload = compactMap(
                     mapOf(
                         "title" to "ملاحظاتي المحفوظة",
@@ -160,8 +205,9 @@ class WaslRepository(
                         "chatType" to "saved",
                         "creatorId" to uid,
                         "memberUids" to listOf(uid),
-                        "memberNames" to mapOf(uid to displayName),
-                        "lastMessageText" to "مرحباً بك في وصل! جرّب إرسال استطلاع أو قائمة مهام.",
+                        "memberNames" to mapOf(uid to profileDisplayName),
+                        "memberPhotos" to savedPhotos,
+                        "lastMessageText" to "مرحباً بك في نبض! جرّب إرسال استطلاع أو قائمة مهام.",
                         "lastMessageSenderId" to uid,
                         "lastMessageAt" to FieldValue.serverTimestamp(),
                         "disappearingSeconds" to 0L,
@@ -181,9 +227,9 @@ class WaslRepository(
                         mapOf(
                             "chatId" to savedChatId,
                             "senderId" to uid,
-                            "senderName" to displayName,
+                            "senderName" to profileDisplayName,
                             "memberUids" to listOf(uid),
-                            "text" to "أهلاً بك في مساحتك الخاصة على وصل! من زر الإرفاق بالأسفل يمكنك إنشاء استطلاع رأي، قائمة مهام تفاعلية، تذكير، أو تسجيل ملاحظة صوتية.",
+                            "text" to "أهلاً بك في مساحتك الخاصة على نبض! من زر الإرفاق بالأسفل يمكنك إنشاء استطلاع رأي، قائمة مهام تفاعلية، تذكير، أو تسجيل ملاحظة صوتية.",
                             "messageType" to "text",
                             "reactions" to mapOf("✨" to listOf(uid)),
                             "starred" to true,
@@ -193,47 +239,197 @@ class WaslRepository(
                     )
                 ).await()
             }
-
-            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "users/$uid")
-            Result.failure(e)
+            handleFirestoreError(e, OperationType.WRITE, "chats/saved_$uid")
+            if (firstError == null) firstError = IllegalStateException(
+                formatFirestoreError(e, "تعذر إنشاء محادثة الملاحظات المحفوظة"),
+                e
+            )
         }
+
+        return firstError?.let { Result.failure(it) } ?: Result.success(Unit)
     }
 
     // --- Profile & Directory ---
 
-    suspend fun updateUserProfile(displayName: String, about: String, waslCode: String): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("غير مسجل الدخول"))
+    suspend fun updateUserProfile(
+        displayName: String,
+        about: String,
+        waslCode: String,
+        newPhotoUrl: String? = null
+    ): Result<String?> {
+        val user = auth.currentUser ?: return Result.failure(IllegalStateException("غير مسجل الدخول"))
+        val uid = user.uid
         val cleanName = displayName.trim().take(80)
         val cleanAbout = about.trim().take(160)
         if (cleanName.isBlank()) return Result.failure(IllegalArgumentException("الاسم مطلوب"))
+        val resolvedCode = waslCode.trim().uppercase().ifBlank { generateWaslCode(uid) }
+        val cleanNewPhoto = newPhotoUrl?.trim()?.take(1000)?.takeIf { it.isNotBlank() }
+        val googlePhotoFallback = user.photoUrl?.toString()?.take(1000)?.takeIf { it.isNotBlank() }
+        val email = (user.email ?: "").take(160)
         return try {
             requireUserId()
-            db.collection("users").document(uid).update(
-                mapOf(
+            val userRef = db.collection("users").document(uid)
+            val userSnap = userRef.get().await()
+            val existingPhoto = userSnap.getString("photoUrl")?.take(1000)?.takeIf { it.isNotBlank() }
+            val resolvedPhotoUrl = cleanNewPhoto ?: existingPhoto ?: googlePhotoFallback
+
+            if (userSnap.exists()) {
+                val updates = mutableMapOf<String, Any>(
+                    "displayName" to cleanName,
+                    "about" to cleanAbout,
+                    "waslCode" to resolvedCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanNewPhoto != null) {
+                    updates["photoUrl"] = cleanNewPhoto
+                }
+                userRef.update(updates).await()
+            } else {
+                userRef.set(
+                    compactMap(
+                        mapOf(
+                            "userId" to uid,
+                            "displayName" to cleanName,
+                            "email" to email,
+                            "photoUrl" to resolvedPhotoUrl,
+                            "about" to cleanAbout,
+                            "waslCode" to resolvedCode,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                ).await()
+            }
+
+            val codeRef = db.collection("user_codes").document(resolvedCode)
+            val codeSnap = codeRef.get().await()
+            if (codeSnap.exists()) {
+                val codeUpdates = mutableMapOf<String, Any>(
                     "displayName" to cleanName,
                     "about" to cleanAbout,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
-            if (waslCode.isNotBlank()) {
-                db.collection("user_codes").document(waslCode).update(
-                    mapOf(
-                        "displayName" to cleanName,
-                        "about" to cleanAbout,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                if (resolvedPhotoUrl != null) {
+                    codeUpdates["photoUrl"] = resolvedPhotoUrl
+                }
+                codeRef.update(codeUpdates).await()
+            } else {
+                codeRef.set(
+                    compactMap(
+                        mapOf(
+                            "userId" to uid,
+                            "displayName" to cleanName,
+                            "about" to cleanAbout,
+                            "photoUrl" to resolvedPhotoUrl,
+                            "waslCode" to resolvedCode,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
                 ).await()
             }
-            Result.success(Unit)
+
+            // Best-effort sync of updated displayName & photoUrl into existing chats and statuses
+            propagateProfileToChats(uid, cleanName, resolvedPhotoUrl)
+            propagateProfileToStatuses(uid, cleanName, resolvedPhotoUrl)
+
+            Result.success(resolvedPhotoUrl)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "users/$uid")
-            Result.failure(e)
+            Result.failure(IllegalStateException(formatFirestoreError(e, "تعذر تحديث الملف الشخصي"), e))
+        }
+    }
+
+    private suspend fun propagateProfileToChats(
+        uid: String,
+        displayName: String,
+        photoUrl: String?
+    ) {
+        try {
+            val chatDocs = db.collection("chats")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+            for (doc in chatDocs.documents) {
+                try {
+                    val rawNames = doc.get("memberNames") as? Map<*, *>
+                    val updatedNames = mutableMapOf<String, String>()
+                    rawNames?.forEach { (k, v) ->
+                        if (k is String && v is String) updatedNames[k] = v
+                    }
+                    val nameChanged = updatedNames[uid] != displayName
+                    if (nameChanged) {
+                        updatedNames[uid] = displayName
+                    }
+
+                    val rawPhotos = doc.get("memberPhotos") as? Map<*, *>
+                    val updatedPhotos = mutableMapOf<String, String>()
+                    rawPhotos?.forEach { (k, v) ->
+                        if (k is String && v is String) updatedPhotos[k] = v
+                    }
+                    val photoChanged = photoUrl != null && updatedPhotos[uid] != photoUrl
+                    if (photoChanged && photoUrl != null) {
+                        updatedPhotos[uid] = photoUrl
+                    }
+
+                    if (nameChanged || photoChanged) {
+                        val payload = mutableMapOf<String, Any>(
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (nameChanged) payload["memberNames"] = updatedNames
+                        if (photoChanged) payload["memberPhotos"] = updatedPhotos
+                        doc.reference.update(payload).await()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("WaslRepository", "Skipped chat profile sync for ${doc.id}: ${e.message}")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("WaslRepository", "Failed querying chats for profile sync: ${e.message}")
+        }
+    }
+
+    private suspend fun propagateProfileToStatuses(
+        uid: String,
+        displayName: String,
+        photoUrl: String?
+    ) {
+        try {
+            val statusDocs = db.collection("statuses")
+                .whereArrayContains("viewerUids", uid)
+                .get()
+                .await()
+            for (doc in statusDocs.documents) {
+                if (doc.getString("ownerId") != uid) continue
+                try {
+                    val nameChanged = doc.getString("ownerName") != displayName
+                    val photoChanged = photoUrl != null && doc.getString("ownerPhotoUrl") != photoUrl
+                    if (nameChanged || photoChanged) {
+                        val payload = mutableMapOf<String, Any>(
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (nameChanged) payload["ownerName"] = displayName
+                        if (photoChanged && photoUrl != null) payload["ownerPhotoUrl"] = photoUrl
+                        doc.reference.update(payload).await()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("WaslRepository", "Skipped status profile sync for ${doc.id}: ${e.message}")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("WaslRepository", "Failed querying statuses for profile sync: ${e.message}")
         }
     }
 
@@ -264,6 +460,7 @@ class WaslRepository(
 
     suspend fun createOrOpenDirectChat(
         myName: String,
+        myPhotoUrl: String?,
         target: UserCodeIndex
     ): Result<String> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("غير مسجل الدخول"))
@@ -277,6 +474,10 @@ class WaslRepository(
             val ref = db.collection("chats").document(chatId)
             val snap = ref.get().await()
             if (!snap.exists()) {
+                val memberPhotos = buildMap<String, String> {
+                    myPhotoUrl?.take(1000)?.takeIf { it.isNotBlank() }?.let { put(uid, it) }
+                    target.photoUrl?.take(1000)?.takeIf { it.isNotBlank() }?.let { put(target.userId, it) }
+                }.takeIf { it.isNotEmpty() }
                 val payload = compactMap(
                     mapOf(
                         "title" to target.displayName.take(80).ifBlank { "محادثة" },
@@ -285,7 +486,8 @@ class WaslRepository(
                         "creatorId" to uid,
                         "memberUids" to sortedPair,
                         "memberNames" to mapOf(uid to myName.take(80), target.userId to target.displayName.take(80)),
-                        "lastMessageText" to "بدأت محادثة جديدة على وصل",
+                        "memberPhotos" to memberPhotos,
+                        "lastMessageText" to "بدأت محادثة جديدة على نبض",
                         "lastMessageSenderId" to uid,
                         "lastMessageAt" to FieldValue.serverTimestamp(),
                         "disappearingSeconds" to 0L,
@@ -312,6 +514,7 @@ class WaslRepository(
         title: String,
         description: String,
         myName: String,
+        myPhotoUrl: String? = null,
         extraMembers: List<UserCodeIndex> = emptyList(),
         disappearingSeconds: Long = 0L
     ): Result<String> {
@@ -324,6 +527,12 @@ class WaslRepository(
             put(uid, myName.take(80))
             extraMembers.forEach { put(it.userId, it.displayName.take(80)) }
         }
+        val memberPhotos = buildMap<String, String> {
+            myPhotoUrl?.take(1000)?.takeIf { it.isNotBlank() }?.let { put(uid, it) }
+            extraMembers.forEach { member ->
+                member.photoUrl?.take(1000)?.takeIf { it.isNotBlank() }?.let { put(member.userId, it) }
+            }
+        }.takeIf { it.isNotEmpty() }
         return try {
             requireUserId()
             val ref = db.collection("chats").document(chatId)
@@ -335,6 +544,7 @@ class WaslRepository(
                     "creatorId" to uid,
                     "memberUids" to memberUids,
                     "memberNames" to memberNames,
+                    "memberPhotos" to memberPhotos,
                     "lastMessageText" to "تم إنشاء المجموعة ✨",
                     "lastMessageSenderId" to uid,
                     "lastMessageAt" to FieldValue.serverTimestamp(),
@@ -366,13 +576,16 @@ class WaslRepository(
             requireUserId()
             val newMembers = (chat.memberUids + target.userId).distinct()
             val newNames = chat.memberNames.toMutableMap().apply { put(target.userId, target.displayName.take(80)) }
-            db.collection("chats").document(chat.id).update(
-                mapOf(
-                    "memberUids" to newMembers,
-                    "memberNames" to newNames,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "memberUids" to newMembers,
+                "memberNames" to newNames,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            target.photoUrl?.take(1000)?.takeIf { it.isNotBlank() }?.let { photo ->
+                val newPhotos = chat.memberPhotos.toMutableMap().apply { put(target.userId, photo) }
+                updates["memberPhotos"] = newPhotos
+            }
+            db.collection("chats").document(chat.id).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -655,8 +868,8 @@ class WaslRepository(
         val payload = compactMap(
             mapOf(
                 "ownerId" to uid,
-                "ownerName" to ownerName.take(80).ifBlank { "مستخدم وصل" },
-                "ownerPhotoUrl" to ownerPhotoUrl?.take(500)?.takeIf { it.isNotBlank() },
+                "ownerName" to ownerName.take(80).ifBlank { "مستخدم نبض" },
+                "ownerPhotoUrl" to ownerPhotoUrl?.take(1000)?.takeIf { it.isNotBlank() },
                 "text" to cleanText,
                 "bgPaletteIndex" to bgPaletteIndex.coerceIn(0, 5).toLong(),
                 "moodEmoji" to moodEmoji.take(16).ifBlank { "✨" },

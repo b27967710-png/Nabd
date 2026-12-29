@@ -68,6 +68,7 @@ fun MainAppScreen(
 ) {
     val chatsState by viewModel.chatsState.collectAsStateWithLifecycle()
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
+    val profileBootstrapState by viewModel.profileBootstrapState.collectAsStateWithLifecycle()
     val statusesState by viewModel.statusesState.collectAsStateWithLifecycle()
     val activeMessagesState by viewModel.activeMessagesState.collectAsStateWithLifecycle()
     val hubItems by viewModel.hubItemsState.collectAsStateWithLifecycle()
@@ -76,6 +77,13 @@ fun MainAppScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val activeChatId by viewModel.activeChatId.collectAsStateWithLifecycle()
     val vaultUnlocked by viewModel.vaultUnlocked.collectAsStateWithLifecycle()
+    val isSavingProfile by viewModel.isSavingProfile.collectAsStateWithLifecycle()
+
+    val currentProfile = (profileState as? UiState.Success)?.data
+    val myDisplayName = currentProfile?.displayName?.takeIf { it.isNotBlank() }
+        ?: viewModel.firebaseDisplayName
+    val myPhotoUrl = currentProfile?.photoUrl?.takeIf { it.isNotBlank() }
+        ?: viewModel.firebasePhotoUrl
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -97,30 +105,40 @@ fun MainAppScreen(
 
     // If a chat is open, render full-screen ChatRoomScreen
     if (activeChat != null) {
-        Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { _ ->
-            ChatRoomScreen(
-                chat = activeChat,
-                currentUserId = viewModel.currentUserId,
-                darkTheme = settings.darkTheme,
-                messagesState = activeMessagesState,
-                onBack = { viewModel.closeChat() },
-                onSendText = { text, reply -> viewModel.sendText(activeChat, text, reply) },
-                onSendPoll = { q, opts -> viewModel.sendPoll(activeChat, q, opts) },
-                onSendChecklist = { t, items -> viewModel.sendChecklist(activeChat, t, items) },
-                onSendVoiceNote = { clip -> viewModel.sendVoiceNote(activeChat, clip) },
-                onSendReminder = { text, due -> viewModel.sendReminder(activeChat, text, due) },
-                onToggleReaction = { msg, emoji -> viewModel.toggleReaction(activeChat.id, msg, emoji) },
-                onVotePoll = { msg, idx -> viewModel.votePoll(activeChat.id, msg, idx) },
-                onToggleChecklistItem = { msg, itemId -> viewModel.toggleChecklistItem(activeChat.id, msg, itemId) },
-                onToggleStar = { msg -> viewModel.toggleStar(activeChat.id, msg) },
-                onPinMessage = { msg -> viewModel.pinMessage(activeChat, msg) },
-                onDeleteMessage = { msg -> viewModel.deleteMessage(activeChat.id, msg.id) },
-                onTogglePinChat = { viewModel.togglePinChat(activeChat) },
-                onToggleLockChat = { viewModel.toggleLockChat(activeChat) },
-                onSetDisappearing = { sec -> viewModel.setDisappearingTimer(activeChat, sec) },
-                onAddMemberByCode = { code -> viewModel.addMemberByCode(activeChat, code) },
-                onDeleteChat = { viewModel.deleteChat(activeChat.id) }
-            )
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { chatInnerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(chatInnerPadding)
+            ) {
+                ChatRoomScreen(
+                    chat = activeChat,
+                    currentUserId = viewModel.currentUserId,
+                    currentUserPhotoUrl = myPhotoUrl,
+                    darkTheme = settings.darkTheme,
+                    messagesState = activeMessagesState,
+                    onBack = { viewModel.closeChat() },
+                    onSendText = { text, reply -> viewModel.sendText(activeChat, text, reply) },
+                    onSendPoll = { q, opts -> viewModel.sendPoll(activeChat, q, opts) },
+                    onSendChecklist = { t, items -> viewModel.sendChecklist(activeChat, t, items) },
+                    onSendVoiceNote = { clip -> viewModel.sendVoiceNote(activeChat, clip) },
+                    onSendReminder = { text, due -> viewModel.sendReminder(activeChat, text, due) },
+                    onToggleReaction = { msg, emoji -> viewModel.toggleReaction(activeChat.id, msg, emoji) },
+                    onVotePoll = { msg, idx -> viewModel.votePoll(activeChat.id, msg, idx) },
+                    onToggleChecklistItem = { msg, itemId -> viewModel.toggleChecklistItem(activeChat.id, msg, itemId) },
+                    onToggleStar = { msg -> viewModel.toggleStar(activeChat.id, msg) },
+                    onPinMessage = { msg -> viewModel.pinMessage(activeChat, msg) },
+                    onDeleteMessage = { msg -> viewModel.deleteMessage(activeChat.id, msg.id) },
+                    onTogglePinChat = { viewModel.togglePinChat(activeChat) },
+                    onToggleLockChat = { viewModel.toggleLockChat(activeChat) },
+                    onSetDisappearing = { sec -> viewModel.setDisappearingTimer(activeChat, sec) },
+                    onAddMemberByCode = { code -> viewModel.addMemberByCode(activeChat, code) },
+                    onDeleteChat = { viewModel.deleteChat(activeChat.id) }
+                )
+            }
         }
         return
     }
@@ -188,6 +206,8 @@ fun MainAppScreen(
                     when (selectedTab) {
                         0 -> ChatsListScreen(
                             chatsState = chatsState,
+                            currentUserId = viewModel.currentUserId,
+                            currentUserPhotoUrl = myPhotoUrl,
                             selectedFolder = selectedFolder,
                             searchQuery = searchQuery,
                             focusMode = settings.focusMode,
@@ -206,10 +226,13 @@ fun MainAppScreen(
                             onLockVaultAgain = viewModel::lockVaultAgain,
                             onOpenChat = { chat -> viewModel.openChat(chat.id) },
                             onOpenNewChatDialog = { showNewChatDialog = true },
-                            onOpenNewGroupDialog = { showNewGroupDialog = true }
+                            onOpenNewGroupDialog = { showNewGroupDialog = true },
+                            onRetry = { viewModel.retryAccountSetup(refreshStreams = true) }
                         )
                         1 -> UpdatesScreen(
                             currentUserId = viewModel.currentUserId,
+                            currentUserName = myDisplayName,
+                            currentUserPhotoUrl = myPhotoUrl,
                             statusesState = statusesState,
                             onPublishStatus = viewModel::publishStatus,
                             onMarkViewed = viewModel::markStatusViewed,
@@ -222,7 +245,13 @@ fun MainAppScreen(
                         )
                         3 -> SettingsScreen(
                             profileState = profileState,
+                            profileBootstrapState = profileBootstrapState,
+                            fallbackShareCode = viewModel.fallbackShareCode,
+                            firebaseDisplayName = viewModel.firebaseDisplayName,
+                            firebasePhotoUrl = viewModel.firebasePhotoUrl,
+                            isSavingProfile = isSavingProfile,
                             settings = settings,
+                            onRetrySetup = { viewModel.retryAccountSetup(refreshStreams = true) },
                             onSelectPalette = viewModel::setPalette,
                             onToggleDarkTheme = viewModel::setDarkTheme,
                             onToggleFocusMode = viewModel::toggleFocusMode,

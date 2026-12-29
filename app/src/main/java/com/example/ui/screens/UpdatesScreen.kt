@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.StatusUpdate
 import com.example.data.UiState
+import com.example.ui.components.WaslAvatar
 import com.example.ui.components.formatTimeShort
 import com.example.ui.theme.LocalWaslColors
 import com.example.ui.theme.StatusGradients
@@ -65,6 +66,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun UpdatesScreen(
     currentUserId: String,
+    currentUserName: String? = null,
+    currentUserPhotoUrl: String? = null,
     statusesState: UiState<List<StatusUpdate>>,
     onPublishStatus: (String, Int, String) -> Unit,
     onMarkViewed: (StatusUpdate) -> Unit,
@@ -133,6 +136,16 @@ fun UpdatesScreen(
                             items(statuses, key = { it.id }) { status ->
                                 val seen = currentUserId in status.viewedByUids
                                 val pair = StatusGradients[status.bgPaletteIndex.toInt().coerceIn(0, StatusGradients.lastIndex)]
+                                val avatarUrl = if (status.ownerId == currentUserId) {
+                                    currentUserPhotoUrl?.takeIf { it.isNotBlank() } ?: status.ownerPhotoUrl
+                                } else {
+                                    status.ownerPhotoUrl
+                                }
+                                val labelName = if (status.ownerId == currentUserId) {
+                                    "حالتي"
+                                } else {
+                                    status.ownerName
+                                }
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
@@ -144,32 +157,55 @@ fun UpdatesScreen(
                                         }
                                         .padding(4.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(60.dp)
-                                            .clip(CircleShape)
-                                            .border(
-                                                width = 3.dp,
-                                                brush = if (seen) Brush.linearGradient(
-                                                    listOf(
-                                                        MaterialTheme.colorScheme.outlineVariant,
-                                                        MaterialTheme.colorScheme.outlineVariant
-                                                    )
-                                                ) else Brush.linearGradient(
-                                                    listOf(waslColors.storyRingStart, waslColors.storyRingEnd)
-                                                ),
-                                                shape = CircleShape
-                                            )
-                                            .padding(4.dp)
-                                            .clip(CircleShape)
-                                            .background(Brush.linearGradient(listOf(pair.first, pair.second))),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(status.moodEmoji, style = MaterialTheme.typography.titleMedium)
+                                    Box(modifier = Modifier.size(62.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(60.dp)
+                                                .clip(CircleShape)
+                                                .border(
+                                                    width = 3.dp,
+                                                    brush = if (seen) Brush.linearGradient(
+                                                        listOf(
+                                                            MaterialTheme.colorScheme.outlineVariant,
+                                                            MaterialTheme.colorScheme.outlineVariant
+                                                        )
+                                                    ) else Brush.linearGradient(
+                                                        listOf(waslColors.storyRingStart, waslColors.storyRingEnd)
+                                                    ),
+                                                    shape = CircleShape
+                                                )
+                                                .padding(4.dp)
+                                                .clip(CircleShape)
+                                                .background(Brush.linearGradient(listOf(pair.first, pair.second))),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (!avatarUrl.isNullOrBlank()) {
+                                                WaslAvatar(
+                                                    title = status.ownerName,
+                                                    photoUrl = avatarUrl,
+                                                    size = 52.dp
+                                                )
+                                            } else {
+                                                Text(status.moodEmoji, style = MaterialTheme.typography.titleMedium)
+                                            }
+                                        }
+                                        if (!avatarUrl.isNullOrBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.surface)
+                                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(status.moodEmoji, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = if (status.ownerId == currentUserId) "حالتي" else status.ownerName,
+                                        text = labelName,
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -274,6 +310,21 @@ fun UpdatesScreen(
                                 ) {
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
+                                            val cardAvatarUrl = if (status.ownerId == currentUserId) {
+                                                currentUserPhotoUrl?.takeIf { it.isNotBlank() } ?: status.ownerPhotoUrl
+                                            } else {
+                                                status.ownerPhotoUrl
+                                            }
+                                            WaslAvatar(
+                                                title = if (status.ownerId == currentUserId) {
+                                                    currentUserName?.takeIf { it.isNotBlank() } ?: status.ownerName
+                                                } else {
+                                                    status.ownerName
+                                                },
+                                                photoUrl = cardAvatarUrl,
+                                                size = 34.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = "${status.moodEmoji}  ${if (status.ownerId == currentUserId) "حالتك" else status.ownerName}",
                                                 style = MaterialTheme.typography.labelLarge,
@@ -332,8 +383,20 @@ fun UpdatesScreen(
     }
 
     viewingStatus?.let { status ->
+        val viewerPhoto = if (status.ownerId == currentUserId) {
+            currentUserPhotoUrl?.takeIf { it.isNotBlank() } ?: status.ownerPhotoUrl
+        } else {
+            status.ownerPhotoUrl
+        }
+        val viewerName = if (status.ownerId == currentUserId) {
+            currentUserName?.takeIf { it.isNotBlank() } ?: status.ownerName
+        } else {
+            status.ownerName
+        }
         StatusStoryViewerDialog(
             status = status,
+            resolvedOwnerName = viewerName,
+            resolvedOwnerPhotoUrl = viewerPhoto,
             onDismiss = { viewingStatus = null }
         )
     }
@@ -463,6 +526,8 @@ private fun CreateStatusDialog(
 @Composable
 private fun StatusStoryViewerDialog(
     status: StatusUpdate,
+    resolvedOwnerName: String,
+    resolvedOwnerPhotoUrl: String?,
     onDismiss: () -> Unit
 ) {
     var progress by remember { mutableStateOf(0f) }
@@ -499,9 +564,17 @@ private fun StatusStoryViewerDialog(
                         .clip(RoundedCornerShape(999.dp))
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    WaslAvatar(
+                        title = resolvedOwnerName,
+                        photoUrl = resolvedOwnerPhotoUrl,
+                        size = 38.dp
+                    )
                     Text(
-                        text = status.ownerName,
+                        text = resolvedOwnerName,
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,

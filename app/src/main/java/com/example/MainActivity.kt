@@ -39,6 +39,27 @@ import com.google.firebase.firestore.FirebaseFirestore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // كود مؤقت لعرض سبب الانهيار
+        val crashPrefs = getSharedPreferences("crash", MODE_PRIVATE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            crashPrefs.edit().putString("log", e.stackTraceToString()).commit()
+            previous?.uncaughtException(t, e)
+        }
+        val log = crashPrefs.getString("log", null)
+        if (log != null) {
+            crashPrefs.edit().remove("log").apply()
+            setContentView(android.widget.ScrollView(this).apply {
+                addView(android.widget.TextView(context).apply {
+                    text = log
+                    setTextIsSelectable(true)
+                    setPadding(32, 100, 32, 32)
+                })
+            })
+            return
+        }
+
         enableEdgeToEdge()
         setContent {
             WaslRootApp()

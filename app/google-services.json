@@ -1,0 +1,76 @@
+{
+  "project_info": {
+    "project_number": "844007133505",
+    "project_id": "nabd-2bbd5",
+    "storage_bucket": "nabd-2bbd5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:844007133505:android:03178c76a03e251920d1c0",
+        "android_client_info": {
+          "package_name": "com.aistudio.waslchat.kvrxmq"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "844007133505-ii2giank7ar675hl826os878rc3u7vdp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.waslchat.kvrxmq",
+            "certificate_hash": "0e0b1c75323880203e9f8136504373fea405e66c"
+          }
+        },
+        {
+          "client_id": "844007133505-5496ganomuj00v69ce9erssfrhqr4j8i.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBzqWAQt5sIe-2Qv0OCFN10dnyfvQRD4Fs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "844007133505-5496ganomuj00v69ce9erssfrhqr4j8i.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:844007133505:android:8362f893a7a1bdd820d1c0",
+        "android_client_info": {
+          "package_name": "com.example.data"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "844007133505-5496ganomuj00v69ce9erssfrhqr4j8i.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBzqWAQt5sIe-2Qv0OCFN10dnyfvQRD4Fs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "844007133505-5496ganomuj00v69ce9erssfrhqr4j8i.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
